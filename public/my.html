@@ -1,0 +1,135 @@
+<!doctype html>
+<html lang="id">
+<head>
+<meta charset="utf-8"/>
+<meta name="viewport" content="width=device-width,initial-scale=1"/>
+<title>Akun Saya — Cartenz VPN</title>
+<link rel="icon" href="/favicon.ico">
+<link rel="stylesheet" href="/style.css">
+<style>
+  .container{max-width:1050px;margin:0 auto;padding:20px}
+  .card{border:1px solid var(--line);background:#0e1623;border-radius:14px;padding:16px;margin-bottom:20px}
+  .row{display:flex;gap:8px;align-items:center;margin-bottom:12px;flex-wrap:wrap}
+  .input{padding:8px;border:1px solid var(--line);border-radius:6px;background:#152236;color:#fff}
+  .pill{background:#132034;color:#c6d3e3;border:1px solid #294268;border-radius:999px;padding:4px 8px;margin-right:8px}
+  .head{display:flex;gap:8px;align-items:center;background:#0c1524;border:1px solid var(--line);padding:10px;border-radius:10px}
+  .terminal{white-space:pre-wrap;background:#0a1016;border:1px solid var(--line);border-radius:12px;padding:12px;overflow:auto;font-family:ui-monospace,Menlo,Consolas,monospace}
+  table{width:100%;border-collapse:collapse}
+  th,td{padding:8px;border:1px solid var(--line);color:#c6d3e3}
+  th{background:#17263b;color:#fff}
+</style>
+</head>
+<body>
+<nav class="topbar">
+  <a class="btn" href="/index.html">← Kembali</a>
+  <h1>Akun Saya</h1>
+  <span class="right"></span>
+  <a class="btn ok" href="/add.html">Tambah Akun</a>
+  <a class="btn warn" href="/trial.html">Trial</a>
+</nav>
+
+<div class="container">
+  <div class="card">
+    <div class="row">
+      <select id="filterKind" class="input">
+        <option value="">Semua</option>
+        <option value="ssh">SSH</option>
+        <option value="vmess">VMess</option>
+        <option value="vless">VLess</option>
+        <option value="trojan">Trojan</option>
+        <option value="ss">Shadowsocks</option>
+      </select>
+      <select id="viewMode" class="input">
+        <option value="raw" selected>Tampilan: Output Asli</option>
+        <option value="table">Tampilan: Tabel Ringkas</option>
+      </select>
+      <button id="btnReload" class="btn">Muat Ulang</button>
+    </div>
+    <div id="list"></div>
+  </div>
+</div>
+
+<script src="/assets/core.js"></script>
+<script>
+(async () => {
+  const me = await api("/api/me",{method:"GET"}).catch(()=>({}));
+  if (!me || !me.user) { location.href="/index.html"; return; }
+
+  const list = document.getElementById("list");
+  const filterKind = document.getElementById("filterKind");
+  const viewMode   = document.getElementById("viewMode");
+  document.getElementById("btnReload").onclick = load;
+
+  function fmtTs(ts){ try{ return new Date(ts).toLocaleString("id-ID"); }catch{return "-";} }
+  function copyText(s){ navigator.clipboard?.writeText(s||""); }
+
+  async function fetchMy(){
+    const r = await fetch("/api/my",{credentials:"same-origin"});
+    const j = await r.json().catch(()=>({ok:false,items:[]}));
+    return j.items || [];
+  }
+
+  function renderRaw(items){
+    list.innerHTML = "";
+    items.forEach(x=>{
+      const wrap = document.createElement("div");
+      wrap.className = "card";
+      const head = document.createElement("div");
+      head.className = "head";
+      head.innerHTML = `
+        <span class="pill">${(x.kind||"").toUpperCase()}</span>
+        <span class="pill">${fmtTs(x.ts)}</span>
+        ${x.summary?.expired ? `<span class="pill">Expired: ${x.summary.expired}</span>` : ""}
+        <span class="right"></span>
+        <button class="btn ghost">📋 Salin</button>
+      `;
+      const pre = document.createElement("pre");
+      pre.className = "terminal";
+      pre.textContent = x.raw || "(tidak ada output)";
+      head.querySelector("button").onclick = ()=> copyText(pre.textContent);
+      wrap.appendChild(head);
+      wrap.appendChild(pre);
+      list.appendChild(wrap);
+    });
+  }
+
+  function renderTable(items){
+    list.innerHTML = "";
+    const tbl = document.createElement("table");
+    tbl.innerHTML = `
+      <thead><tr>
+        <th>Tanggal</th><th>Jenis</th><th>Remarks/Username</th>
+        <th>Expired</th><th>Durasi</th><th>Limit IP</th><th>Link</th>
+      </tr></thead><tbody></tbody>`;
+    const tb = tbl.querySelector("tbody");
+    items.forEach(x=>{
+      const tr = document.createElement("tr");
+      const rem = x.summary?.remarks || x.summary?.username || "-";
+      const link = (x.links && x.links[0]) ? `<a href="${x.links[0]}" target="_blank">Klik</a>` : "-";
+      tr.innerHTML = `
+        <td>${fmtTs(x.ts)}</td>
+        <td>${(x.kind||"").toUpperCase()}</td>
+        <td>${rem}</td>
+        <td>${x.summary?.expired||"-"}</td>
+        <td>${x.days||"-"}</td>
+        <td>${x.limit??"-"}</td>
+        <td>${link}</td>`;
+      tb.appendChild(tr);
+    });
+    list.appendChild(tbl);
+  }
+
+  async function load(){
+    const all = (await fetchMy())
+      .filter(x => !filterKind.value || x.kind===filterKind.value);
+    if (viewMode.value === "raw") renderRaw(all);
+    else renderTable(all);
+  }
+
+  filterKind.onchange = load;
+  viewMode.onchange   = load;
+  load();
+})();
+</script>
+</body>
+</html>

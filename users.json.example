@@ -1,0 +1,14 @@
+[
+  {
+    "username": "admin",
+    "role": "admin",
+    "balance": 0,
+    "lastTrialDate": null
+  },
+  {
+    "username": "didit",
+    "role": "user",
+    "balance": 2812000,
+    "lastTrialDate": "2025-11-09"
+  }
+]

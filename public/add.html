@@ -48,11 +48,23 @@
       <div class="row">
         <input id="ssh_user" class="input" placeholder="username">
         <input id="ssh_pass" class="input" placeholder="password (kosong = auto)">
-        <input id="ssh_days" class="input" type="number" min="1" value="30">
-	<input id="ssh_limit" class="input" type="number" min="1" max="10" value="1" placeholder="Limit IP">
+        <select id="ssh_days" class="input">
+          <option value="7">1 Minggu</option>
+          <option value="14">2 Minggu</option>
+          <option value="21">3 Minggu</option>
+          <option value="30" selected>1 Bulan</option>
+          <option value="60">2 Bulan</option>
+          <option value="90">3 Bulan</option>
+        </select>
+        <select id="ssh_limit" class="input">
+          <option value="1" selected>1 IP</option>
+          <option value="2">2 IP</option>
+          <option value="3">3 IP</option>
+          <option value="4">4 IP</option>
+        </select>
         <button id="btnAddSSH" class="btn ok" disabled>Tambah</button>
       </div>
-      <div class="sub">Tombol aktif jika <b>username</b> terisi.</div>
+      <div class="sub">Harga: <b id="ssh_price">Rp 0</b> • Tombol aktif jika <b>username</b> terisi.</div>
     </div>
 
     <!-- Generic form -->
@@ -60,9 +72,17 @@
       <div class="title" id="genTitle">Add VMess</div>
       <div class="row">
         <input id="gen_remarks" class="input" placeholder="remarks / username">
-        <input id="gen_days" class="input" type="number" min="1" value="30">
+        <select id="gen_days" class="input">
+          <option value="7">1 Minggu</option>
+          <option value="14">2 Minggu</option>
+          <option value="21">3 Minggu</option>
+          <option value="30" selected>1 Bulan</option>
+          <option value="60">2 Bulan</option>
+          <option value="90">3 Bulan</option>
+        </select>
         <button id="btnAddGeneric" class="btn ok" disabled>Tambah</button>
       </div>
+      <div class="sub">Harga: <b id="gen_price">Rp 0</b></div>
     </div>
   </div>
 
@@ -72,8 +92,8 @@
       <div class="title">Output</div>
       <span class="right"></span>
       <div class="toolbar">
-        <button id="btnCopyA" class="btn ghost">📋 Salin</button>
-        <button id="btnClearA" class="btn ghost">🧹 Bersihkan</button>
+        <button id="btnCopyA" class="btn ghost">Salin</button>
+        <button id="btnClearA" class="btn ghost">Bersihkan</button>
       </div>
     </div>
     <pre id="outA" class="terminal"></pre>
@@ -109,11 +129,42 @@
     };
   }
 
+  // Helper DOM singkat dari core.js:
+  // - $("#id"), $$("#selector"), api(), ensureLoginAndFillBadge()
+
   const user = await ensureLoginAndFillBadge();
   if (!user) return;
 
-  // Tabs
+  // ===== STATE =====
   let addKind = "ssh";
+  const outA = $("#outA");
+
+  // ===== Harga (quote) =====
+  async function quote(kind, days, limit=1) {
+    const r = await fetch("/api/price", {
+      method:"POST",
+      headers:{"Content-Type":"application/json"},
+      credentials:"same-origin",
+      body: JSON.stringify({ kind, days, limit })
+    });
+    const j = await r.json().catch(()=>({}));
+    return j && j.ok ? (j.amount||0) : 0;
+  }
+
+  async function refreshPrice(){
+    if (addKind === "ssh") {
+      const d = Number($("#ssh_days").value||30);
+      const lim = Number($("#ssh_limit").value||1);
+      const p = await quote("ssh", d, lim);
+      $("#ssh_price").textContent = "Rp " + Number(p).toLocaleString("id-ID");
+    } else {
+      const d = Number($("#gen_days").value||30);
+      const p = await quote(addKind, d, 1);
+      $("#gen_price").textContent = "Rp " + Number(p).toLocaleString("id-ID");
+    }
+  }
+
+  // ===== Tabs =====
   function setAddKind(k){
     addKind = k;
     $$("#addTabs .tab").forEach(t=>t.classList.toggle("active", t.dataset.kind===k));
@@ -126,10 +177,11 @@
       $("#genTitle").textContent = "Add " + k.toUpperCase();
     }
     validateAdd();
+    refreshPrice();
   }
   $$("#addTabs .tab").forEach(t=> t.onclick=()=> setAddKind(t.dataset.kind));
 
-  // Validate
+  // ===== Validasi tombol =====
   function validateAdd(){
     $("#btnAddSSH").disabled = !$("#ssh_user").value.trim();
     $("#btnAddGeneric").disabled = !$("#gen_remarks").value.trim();
@@ -137,8 +189,7 @@
   $("#ssh_user").oninput = validateAdd;
   $("#gen_remarks").oninput = validateAdd;
 
-  // Helpers output
-  const outA = $("#outA");
+  // ===== Toolbar output =====
   $("#btnCopyA").onclick = ()=> navigator.clipboard.writeText(outA.textContent||"");
   $("#btnClearA").onclick = ()=> { outA.textContent = ""; };
 
@@ -148,13 +199,14 @@
     if (el) el.textContent = "Saldo: Rp " + Number(amount||0).toLocaleString("id-ID");
   }
 
-  // Add SSH
+  // ===== Submit: SSH =====
   $("#btnAddSSH").onclick = async () => {
     const username = $("#ssh_user").value.trim();
     const password = $("#ssh_pass").value;
     const days = parseInt($("#ssh_days").value || "30", 10);
-    outA.textContent += (outA.textContent ? "\n" : "") + `$ add ssh ${username} ${days}d ...`;
     const limit = parseInt($("#ssh_limit").value || "1", 10);
+
+    outA.textContent += (outA.textContent ? "\n" : "") + `$ add ssh ${username} ${days}d (limit ${limit}) ...`;
 
     await streamJob({
       startPath: "/api/sse/add/ssh",
@@ -162,17 +214,18 @@
       outEl: outA,
       onLine: (line) => {
         if (line.includes("Saldo tidak cukup")) {
-          notify("❌ Saldo tidak cukup. Top up via Telegram.");
+          notify("Saldo tidak cukup. Silakan top up terlebih dahulu.");
         }
       },
       onBalance: (amt) => updateSaldoBadge(amt),
     });
   };
 
-  // Add Generic (vmess/vless/trojan/ss)
+  // ===== Submit: Generic (vmess/vless/trojan/ss) =====
   $("#btnAddGeneric").onclick = async () => {
     const remarks = $("#gen_remarks").value.trim();
     const days = parseInt($("#gen_days").value || "30", 10);
+
     outA.textContent += (outA.textContent ? "\n" : "") + `$ add ${addKind} ${remarks} ${days}d ...`;
 
     await streamJob({
@@ -181,12 +234,15 @@
       outEl: outA,
       onLine: (line) => {
         if (line.includes("Saldo tidak cukup")) {
-          notify("❌ Saldo tidak cukup. Top up via Telegram.");
+          notify("Saldo tidak cukup. Silakan top up terlebih dahulu.");
         }
       },
       onBalance: (amt) => updateSaldoBadge(amt),
     });
   };
+
+  // Initial price
+  refreshPrice();
 })();
 </script>
 </body>
